@@ -64,7 +64,8 @@ struct Params {
 struct State {
     bool ok = false;
     int w = 0, h = 0, samples = 0, shSize = 2048;
-    bool active = false, savedActive = false;
+    bool active = false, savedActive = false, shadowsOn = true, shadowDone = false;
+    int wantSamples = 4;
     GLuint progScene = 0, progBright = 0, progBlur = 0, progComp = 0;
     GLuint shTex = 0, shFbo = 0;
     GLuint msFbo = 0, msColor = 0, msDepth = 0;
@@ -115,6 +116,7 @@ uniform float uFogDen;
 uniform float uNight;
 uniform float uExposure;
 uniform float uShTexel;
+uniform float uShadowOn;
 varying vec3 vN;
 varying vec3 vPosE;
 varying vec3 vWorld;
@@ -157,7 +159,7 @@ void main() {
     vec3 V = normalize(-vPosE);
     vec3 L = normalize(uSunE);
     float ndl = max(dot(N, L), 0.0);
-    float sh = (ndl > 0.001) ? shadowTerm(vShadow) : 1.0;
+    float sh = (ndl > 0.001 && uShadowOn > 0.5) ? shadowTerm(vShadow) : 1.0;
     vec3 Nw = normalize(mat3(uInvView) * N);
     vec3 amb = mix(uGroundCol, uSkyCol, Nw.y * 0.5 + 0.5);
     float ao = mix(0.55, 1.0, smoothstep(0.0, 10.0, vWorld.y));
@@ -309,7 +311,7 @@ inline bool buildTargets(int w, int h) {
     freeTargets();
     s.w = w; s.h = h;
     bool good = false;
-    const int tryS[3] = {4, 2, 0};
+    const int tryS[3] = {s.wantSamples, s.wantSamples > 2 ? 2 : 0, 0};
     for (int a = 0; a < 3 && !good; a++) {
         int smp = tryS[a];
         gxGenRenderbuffers(1, &s.msColor);
@@ -386,7 +388,8 @@ inline bool init() {
 // 1) render the sun's shadow map. draw() must issue the geometry that casts shadows.
 inline void shadowPass(const Params& P, const std::function<void()>& draw) {
     State& s = S();
-    if (!s.ok) return;
+    s.shadowDone = false;
+    if (!s.ok || !s.shadowsOn) return;
     float c[3] = {P.focus[0], P.focus[1], P.focus[2]};
     float ex = c[0] + P.sunDir[0] * 250.f, ey = c[1] + P.sunDir[1] * 250.f, ez = c[2] + P.sunDir[2] * 250.f;
     Mat4 lv = lookAt(ex, ey, ez, c[0], c[1], c[2]);
@@ -412,6 +415,14 @@ inline void shadowPass(const Params& P, const std::function<void()>& draw) {
     glDisable(GL_POLYGON_OFFSET_FILL);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gxBindFramebuffer(GL_FRAMEBUFFER, 0);
+    s.shadowDone = true;
+}
+
+// changes the antialiasing level at run time (0, 2 or 4)
+inline void setSamples(int n) {
+    State& s = S();
+    s.wantSamples = n;
+    if (s.ok && s.w > 0) { if (!buildTargets(s.w, s.h)) s.ok = false; }
 }
 
 // 2) bind the multisampled target the whole scene is drawn into
@@ -451,6 +462,7 @@ inline void bindScene(const Params& P) {
     gxUniform1f(U(p, "uNight"), P.night);
     gxUniform1f(U(p, "uExposure"), P.exposure);
     gxUniform1f(U(p, "uShTexel"), 1.f / (float)s.shSize);
+    gxUniform1f(U(p, "uShadowOn"), (s.shadowsOn && s.shadowDone) ? 1.f : 0.f);
     gxUniform1i(U(p, "uTex"), 0);
     gxUniform1i(U(p, "uShadow"), 1);
     gxActiveTexture(GL_TEXTURE1);

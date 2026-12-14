@@ -46,6 +46,7 @@ struct Packet {
     uint8_t pad;
     float x, z, heading, speed, phase;
     float cr, cg, cb;  // car colour
+    char name[16];     // player name
 };
 #pragma pack(pop)
 
@@ -55,6 +56,7 @@ struct Remote {
     bool inCar = false;
     int carType = 0;
     float x = 0, z = 0, heading = 0, speed = 0, phase = 0, cr = 1, cg = 1, cb = 1;
+    char name[16] = {0};
     float age = 0;  // seconds since last packet
 };
 
@@ -148,6 +150,7 @@ inline void tick(float dt, const Packet& local) {
         rm.ch = p.ch; rm.inCar = p.inCar != 0; rm.carType = p.carType;
         rm.x = p.x; rm.z = p.z; rm.heading = p.heading; rm.speed = p.speed; rm.phase = p.phase;
         rm.cr = p.cr; rm.cg = p.cg; rm.cb = p.cb;
+        memcpy(rm.name, p.name, sizeof(rm.name)); rm.name[15] = 0;
         n.status = n.host ? "Player 2 connected" : "Connected to host";
     }
     if (n.remote.seen && n.remote.age > 4.f) { n.remote.seen = false; n.status = "Connection lost - waiting..."; }

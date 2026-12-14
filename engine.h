@@ -7,6 +7,7 @@
 // ============================================================================
 #pragma once
 #include "glapi.h"
+#include "fontdata.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -41,15 +42,29 @@ struct Platform {
     bool running = true;
     bool down[256] = {};
     bool pressed[256] = {};
-    GLuint fontSmall = 0, fontMid = 0, fontBig = 0;
+    GLuint fontTex = 0;
     int mx = 0, my = 0;
     bool mouseDown = false, mousePressed = false;
     std::string typed;  // characters typed this frame
+    bool rightDown = false, rightPressed = false;
+    int wheel = 0;                     // mouse wheel notches this frame
+    float mdx = 0, mdy = 0;            // mouse movement this frame (only while the mouse is captured)
+    bool capture = false, fullscreen = false;
+#ifdef _WIN32
+    typedef BOOL(WINAPI* SwapFn)(int);
+    SwapFn swapFn = nullptr;
+#endif
 };
 inline Platform& plat() { static Platform p; return p; }
+inline void initFont();  // defined below (embedded font)
 
 inline bool key(int vk) { return plat().down[vk & 255]; }
 inline bool tapped(int vk) { return plat().pressed[vk & 255]; }
+inline float mouseDX() { return plat().mdx; }
+inline float mouseDY() { return plat().mdy; }
+inline bool rightHeld() { return plat().rightDown; }
+inline bool rightClicked() { return plat().rightPressed; }
+inline int wheelDelta() { return plat().wheel; }
 inline float mouseX() { return (float)plat().mx; }
 inline float mouseY() { return (float)plat().my; }
 inline bool mouseClicked() { return plat().mousePressed; }
@@ -70,6 +85,9 @@ inline LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE: p.mx = (short)LOWORD(lp); p.my = (short)HIWORD(lp); return 0;
     case WM_LBUTTONDOWN: p.mouseDown = true; p.mousePressed = true; p.mx = (short)LOWORD(lp); p.my = (short)HIWORD(lp); return 0;
     case WM_LBUTTONUP: p.mouseDown = false; return 0;
+    case WM_RBUTTONDOWN: p.rightDown = true; p.rightPressed = true; return 0;
+    case WM_RBUTTONUP: p.rightDown = false; return 0;
+    case WM_MOUSEWHEEL: p.wheel += (short)HIWORD(wp) / 120; return 0;
     case WM_CHAR:
         if (wp >= 32 && wp < 127) p.typed.push_back((char)wp);
         return 0;
@@ -77,16 +95,6 @@ inline LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_SIZE: p.w = LOWORD(lp); p.h = HIWORD(lp); return 0;
     }
     return DefWindowProcA(h, m, wp, lp);
-}
-
-inline GLuint makeFont(HDC hdc, int height) {
-    HFONT f = CreateFontA(-height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, ANSI_CHARSET,
-                          OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                          FF_DONTCARE | DEFAULT_PITCH, "Consolas");
-    SelectObject(hdc, f);
-    GLuint base = glGenLists(96);
-    wglUseFontBitmapsA(hdc, 32, 96, base);
-    return base;
 }
 
 inline bool init(const char* title, int w, int h) {
@@ -124,10 +132,9 @@ inline bool init(const char* title, int w, int h) {
     if (!p.rc || !wglMakeCurrent(p.hdc, p.rc)) return false;
     typedef BOOL(WINAPI * SwapFn)(int);
     SwapFn sw = (SwapFn)(void*)wglGetProcAddress("wglSwapIntervalEXT");
+    p.swapFn = sw;
     if (sw) sw(1);  // vsync
-    p.fontSmall = makeFont(p.hdc, 15);
-    p.fontMid = makeFont(p.hdc, 26);
-    p.fontBig = makeFont(p.hdc, 54);
+    initFont();
     QueryPerformanceFrequency(&p.freq);
     QueryPerformanceCounter(&p.last);
     return true;
@@ -138,12 +145,24 @@ inline bool pump(float& dt) {
     Platform& p = plat();
     memset(p.pressed, 0, sizeof(p.pressed));
     p.mousePressed = false;
+    p.rightPressed = false;
+    p.wheel = 0;
     p.typed.clear();
     MSG m;
     while (PeekMessageA(&m, nullptr, 0, 0, PM_REMOVE)) {
         if (m.message == WM_QUIT) p.running = false;
         TranslateMessage(&m);
         DispatchMessageA(&m);
+    }
+    p.mdx = p.mdy = 0;
+    if (p.capture && GetForegroundWindow() == p.hwnd) {  // mouse look: measure movement from the window centre, then re-centre
+        POINT c = {p.w / 2, p.h / 2};
+        ClientToScreen(p.hwnd, &c);
+        POINT pt;
+        GetCursorPos(&pt);
+        p.mdx = (float)(pt.x - c.x);
+        p.mdy = (float)(pt.y - c.y);
+        SetCursorPos(c.x, c.y);
     }
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
@@ -153,6 +172,38 @@ inline bool pump(float& dt) {
     return p.running;
 }
 inline void present() { SwapBuffers(plat().hdc); }
+inline void setMouseCapture(bool on) {
+    Platform& p = plat();
+    if (on == p.capture) return;
+    p.capture = on;
+    if (on) {
+        while (ShowCursor(FALSE) >= 0) {}
+        POINT c = {p.w / 2, p.h / 2};
+        ClientToScreen(p.hwnd, &c);
+        SetCursorPos(c.x, c.y);
+    } else {
+        while (ShowCursor(TRUE) < 0) {}
+    }
+}
+inline void setFullscreen(bool on) {
+    Platform& p = plat();
+    if (!p.hwnd) return;
+    p.fullscreen = on;
+    if (on) {
+        SetWindowLongPtrA(p.hwnd, GWL_STYLE, (LONG_PTR)(WS_POPUP | WS_VISIBLE));
+        SetWindowPos(p.hwnd, HWND_TOP, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    } else {
+        SetWindowLongPtrA(p.hwnd, GWL_STYLE, (LONG_PTR)(WS_OVERLAPPEDWINDOW | WS_VISIBLE));
+        RECT r = {0, 0, 1280, 720};
+        AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+        SetWindowPos(p.hwnd, HWND_NOTOPMOST, 80, 50, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    }
+}
+inline void setVsync(bool on) { Platform& p = plat(); if (p.swapFn) p.swapFn(on ? 1 : 0); }
+#else
+inline void setMouseCapture(bool) {}
+inline void setFullscreen(bool) {}
+inline void setVsync(bool) {}
 #endif
 inline void quit() { plat().running = false; }
 
@@ -247,27 +298,53 @@ inline void rect(float x, float y, float w, float h, float r, float g, float b, 
     glVertex2f(x, y); glVertex2f(x + w, y); glVertex2f(x + w, y + h); glVertex2f(x, y + h);
     glEnd();
 }
-inline void text(float x, float y, const std::string& s, float r = 1, float g = 1, float b = 1) {
-    glColor3f(r, g, b);
-    glRasterPos2f(x, y);
-    glListBase(plat().fontSmall - 32);
-    glCallLists((GLsizei)s.size(), GL_UNSIGNED_BYTE, s.c_str());
+// ---- embedded font: DejaVu Sans Mono Bold atlas (fontdata.h). No system fonts needed.
+inline void initFont() {
+    Platform& p = plat();
+    if (p.fontTex) return;
+    std::vector<unsigned char> a((size_t)fontdata::AW * fontdata::AH), rgba((size_t)fontdata::AW * fontdata::AH * 4);
+    size_t o = 0;
+    for (size_t i = 0; i + 1 < sizeof(fontdata::RLE) && o < a.size(); i += 2)
+        for (int k = 0; k < fontdata::RLE[i] && o < a.size(); k++) a[o++] = fontdata::RLE[i + 1];
+    for (size_t i = 0; i < a.size(); i++) { rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255; rgba[i * 4 + 3] = a[i]; }
+    glGenTextures(1, &p.fontTex);
+    glBindTexture(GL_TEXTURE_2D, p.fontTex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gluBuild2DMipmaps(GL_TEXTURE_2D, 4, fontdata::AW, fontdata::AH, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
 }
-inline void textBig(float x, float y, const std::string& s, float r = 1, float g = 1, float b = 1) {
-    glColor3f(r, g, b);
-    glRasterPos2f(x, y);
-    glListBase(plat().fontBig - 32);
-    glCallLists((GLsizei)s.size(), GL_UNSIGNED_BYTE, s.c_str());
+// draws one line of text; (x,y) is the left end of the baseline; adv = width of one character in pixels
+inline void drawText(float x, float y, const std::string& str, float adv, float r, float g, float b, float a = 1.f) {
+    Platform& p = plat();
+    if (!p.fontTex || str.empty()) return;
+    float sc = adv / fontdata::ADV, cw = fontdata::CW * sc, ch = fontdata::CH * sc;
+    float top = y - (fontdata::PAD + fontdata::ASC) * sc, left = x - fontdata::PAD * sc;
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, p.fontTex);
+    glColor4f(r, g, b, a);
+    glBegin(GL_QUADS);
+    for (size_t i = 0; i < str.size(); i++) {
+        int c = (unsigned char)str[i] - fontdata::FIRST;
+        if (c < 0 || c >= fontdata::COUNT) continue;
+        float u0 = (float)((c % fontdata::COLS) * fontdata::CW) / fontdata::AW, v0 = (float)((c / fontdata::COLS) * fontdata::CH) / fontdata::AH;
+        float u1 = u0 + (float)fontdata::CW / fontdata::AW, v1 = v0 + (float)fontdata::CH / fontdata::AH;
+        float qx = left + adv * (float)i;
+        glTexCoord2f(u0, v0); glVertex2f(qx, top);
+        glTexCoord2f(u1, v0); glVertex2f(qx + cw, top);
+        glTexCoord2f(u1, v1); glVertex2f(qx + cw, top + ch);
+        glTexCoord2f(u0, v1); glVertex2f(qx, top + ch);
+    }
+    glEnd();
+    glDisable(GL_TEXTURE_2D);
 }
-inline void textMid(float x, float y, const std::string& s, float r = 1, float g = 1, float b = 1) {
-    glColor3f(r, g, b);
-    glRasterPos2f(x, y);
-    glListBase(plat().fontMid - 32);
-    glCallLists((GLsizei)s.size(), GL_UNSIGNED_BYTE, s.c_str());
-}
+inline void text(float x, float y, const std::string& s, float r = 1, float g = 1, float b = 1, float a = 1.f) { drawText(x, y, s, 8.4f, r, g, b, a); }
+inline void textMid(float x, float y, const std::string& s, float r = 1, float g = 1, float b = 1, float a = 1.f) { drawText(x, y, s, 14.f, r, g, b, a); }
+inline void textBig(float x, float y, const std::string& s, float r = 1, float g = 1, float b = 1, float a = 1.f) { drawText(x, y, s, 29.f, r, g, b, a); }
 inline float textWidthBig(const std::string& s) { return (float)s.size() * 29.f; }
 inline float textWidthMid(const std::string& s) { return (float)s.size() * 14.f; }
-inline float textWidth(const std::string& s) { return (float)s.size() * 8.f; }
+inline float textWidth(const std::string& s) { return (float)s.size() * 8.4f; }
 
 // filled rounded rectangle (2D pass)
 inline void roundRect(float x, float y, float w, float h, float rad, float r, float g, float b, float a = 1.f) {

@@ -32,6 +32,7 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_POINTS 0x0000
 #define GL_LINES 0x0001
 #define GL_TRIANGLES 0x0004
+#define GL_TRIANGLE_STRIP 0x0005
 #define GL_TRIANGLE_FAN 0x0006
 #define GL_QUADS 0x0007
 #define GL_QUAD_STRIP 0x0008
@@ -95,6 +96,8 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_LIGHT0 0x4000
 #define GL_POLYGON_OFFSET_FILL 0x8037
 #define GL_NONE 0
+#define GL_ALWAYS 0x0207
+#define GL_REPLACE 0x1E01
 // key codes (identical to the Windows VK_ values) so the game code compiles unchanged for the tests
 #define VK_BACK 8
 #define VK_RETURN 13
@@ -106,6 +109,7 @@ typedef ptrdiff_t GLsizeiptr;
 #define VK_RIGHT 39
 #define VK_DOWN 40
 #define VK_F2 0x71
+#define VK_F11 0x7A
 #define GL_VENDOR 0x1F00
 #define GL_RENDERER 0x1F01
 #define GL_VERSION 0x1F02

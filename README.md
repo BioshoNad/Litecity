@@ -1,57 +1,64 @@
-# SAMPLE v0.3 on LiteEngine
+# SAMPLE v0.4 on LiteEngine
 
-An open-world sample game with a story, running on your own from-scratch engine
-(Win32 + OpenGL, **zero dependencies**). Builds to a single `LiteCity.exe` (rename it if you like).
+An open-world game with a story, built on a from-scratch engine (Win32 + OpenGL, **zero dependencies**).
+Builds to one `LiteCity.exe` (rename it to anything). Run it: intro -> main menu -> play.
 
 ## Build
-1. Install a compiler once (**MSYS2/MinGW-w64** or **Visual Studio Build Tools**) and double-click `build.bat`
-   - or upload everything to GitHub; the included GitHub Action builds it (Actions tab -> Artifacts).
-2. Run the exe.
+- Double-click `build.bat` (needs MSYS2/MinGW-w64 or Visual Studio Build Tools), **or**
+- upload everything to GitHub: the included Action builds it (Actions tab -> Artifacts -> LiteCity-exe).
 
 Manual MinGW command:
 `g++ -std=c++17 -O2 main.cpp -o LiteCity.exe -mwindows -static -lopengl32 -lgdi32 -luser32 -lwinmm -lws2_32`
 
-## What is new in v0.3: the graphics engine
-- **Shader renderer**: per-pixel lighting, sun + sky ambient light, contact darkening near the ground
-- **Real shadow maps** from the sun (buildings, cars, people, trees), soft edges
-- **Sky reflections** on car paint, glass towers and windows, with sun glints and Fresnel
-- **ACES tone mapping**, gamma-correct colour, distance haze that blends into the sky
-- **4x antialiasing, bloom, vignette and colour grading**
-- Night: lit windows, street-lamp light pools, headlights, taillights and police lights that glow
-- Sharper 256px facade textures (glass offices, brick apartments, modern towers), anisotropic filtering
-- **Automatic fallback**: if the graphics card/driver cannot run shaders, the game uses the classic renderer
-  and writes the reason to `sample_gl_log.txt`. **F2** switches HIGH / BASIC quality while playing
-  (use BASIC if the game runs slowly).
+## First run creates
+- `cars sound/` with `start_engine.wav` and `car_sound.wav` - replace them with your own 16-bit WAV sounds any time
+- `settings.ini` (your options) and `sample.sav` (when you save from the phone: J > G Files > SAVE)
+- `sample_gl_log.txt` only if the HD renderer cannot start (then the game uses BASIC graphics; send me that file)
 
 ## Controls
-| Key | On foot | In car |
-|---|---|---|
-| W / S | walk | gas / brake + reverse |
-| A / D | turn | steer |
-| SHIFT | sprint | - |
-| SPACE | shoot | handbrake |
-| F | enter nearest car | exit car |
-| E | shop / job / bills / talk | same |
-| H | - | horn |
-| Q | switch John <-> Jason | |
-| J | phone (LP Media, Messages, Calls, G Files) | |
-| M | full city map (click = waypoint, X = clear) | |
-| F2 | graphics quality HIGH / BASIC | |
-| P / ESC | pause / back to menu | |
+| Key / mouse | Action |
+|---|---|
+| W A S D | move (relative to the camera) / drive |
+| MOUSE | look around (also around your car) |
+| RIGHT mouse (hold) | aim (over-the-shoulder camera + crosshair) |
+| LEFT mouse | fire / punch |
+| R | reload |
+| U | weapon slots: click one to equip (time slows down) |
+| SHIFT | sprint (uses stamina) |
+| E | use / enter shops / pick items / talk |
+| F | enter or leave a car |
+| I | engine on / off |
+| H | horn |
+| Q | switch John <-> Jason |
+| J | phone: LP Media, Messages, Calls, G Files |
+| M | full map (drag, wheel = zoom, click = waypoint, X = clear) |
+| ESC | pause menu: Back to game / Settings / Exit |
+| F2 / F11 | HD <-> BASIC graphics / fullscreen |
 
-## Story, phone, sound, multiplayer
-Same as v0.2: John, Marcus and Dante at the gym (behind the Ammo Store), Jason joins you, six story steps;
-phone apps; synthesized sound and three radio stations; host/join two-player presence on UDP port 27015.
+## What is in v0.4
+- **Intro**: "Powered By M.hosein's HandMade created engine LITEENGINE" with a rising light, then the `m.ho*` square that becomes a star and releases six stars
+- **Main menu**: Single Player, Multiplayer, **Settings**, Quit (blue shape grows on hover). Multiplayer asks for your **name** first
+- **Settings**: Graphics (HD, shadows, anti-aliasing, bloom, vsync, view distance, brightness), Music, Sound, Display (fullscreen, FOV, mouse sensitivity, FPS)
+- **Pause menu** (ESC) with Settings, and Exit -> Back / Exit to main menu / Exit to desktop
+- **New map**: Central District towers, Maple Heights suburbs with houses, Sunset Beach with palms and a pier, Harbor Docks (containers, cranes), Skyline Airport (runway, tower), Greenfield Park, ocean and mountains
+- **GTA-style HUD**: round rotating radar (bottom-left) with **health, armor, food** bars and a stamina line, cash, wanted stars, weapon and ammo (top-right)
+- **Full-screen map** (M) with district names, blips and waypoint
+- **Characters**: articulated people (faces, hair styles, clothes), animated walk/run/aim/punch/hands-up, ragdoll-style falls
+- **Weapons**: M1911, Glock 17, Revolver, Desert Hawk, Micro SMG, Machine Pistol, AK-47, Pump Shotgun, Combat Shotgun, Sniper. **6 sidearm slots + 2 heavy slots**
+- **Ammu-Nation** (walk inside, clerk shows the guns, buy / sell / ammo / body armor). The **gym entrance is behind the shop**
+- **Supermarket**: shelves of chips, Nuffela, yoghurt, burgers; basket + checkout; **rob the seller** by aiming a gun at him
+- **Bills House**: pay your bills down to $0
+- **Gym**: treadmill, bench press, dumbbells, punching bag, pull-up bar, protein shake machine; train strength and stamina
+- Hunger, armor, stamina; story with John, Jason, Marcus and Dante; phone, radio, multiplayer presence
+
+## Engine files
+`engine.h` window/input/text | `glapi.h` OpenGL layer | `renderer.h` shaders, shadow maps, MSAA, bloom | `gfx.h` sky, textures, cars | `human.h` characters + guns |
+`audio.h` sound | `net.h` multiplayer | `model.h` OBJ loader | `settings.h` options | `fontdata.h` embedded font | `main.cpp` the game
 
 ## Real car models
-Drop a Wavefront OBJ at `assets/car.obj` (see assets/README.txt). It replaces the sedan body.
-
-## Engine layout
-`engine.h` window/input/timer/2D helpers | `glapi.h` OpenGL layer + modern-GL loader | `renderer.h` shaders, shadow map,
-MSAA, bloom | `gfx.h` sky, textures, cars, people, trees, lamps | `audio.h` sound | `net.h` multiplayer | `model.h` OBJ loader |
-`main.cpp` the game.
+Drop a Wavefront OBJ at `assets/car.obj` (see assets/README.txt).
 
 ## Honest limits
-This is a real modern lighting pipeline, but the models are still simple shapes and textures are generated in code, so it
-looks like a stylised early-2010s game, not Unity 6 / Unreal 5. The biggest remaining jump needs real art assets
-(OBJ models, photo textures), which the engine can already load.
+It is a real modern lighting pipeline, but models are procedural shapes and textures are generated in code, so it looks like a stylised
+game from the early 2010s - not GTA 5 / Unreal 5. The next big jump needs real art assets (OBJ models, photo textures), which the engine can load.
+Font: DejaVu Sans Mono Bold (Bitstream Vera / DejaVu licence).

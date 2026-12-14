@@ -77,7 +77,7 @@ inline GLuint uploadTex(int w, int h, const unsigned char* px) {
 }
 inline unsigned char clampb(float v) { return (unsigned char)(v < 0 ? 0 : (v > 255 ? 255 : v)); }
 
-// kind: 0 asphalt, 1 sidewalk tiles, 2 grass
+// kind: 0 asphalt, 1 sidewalk tiles, 2 grass, 3 sand, 4 concrete, 5 tarmac
 inline GLuint makeGroundTexture(int kind) {
     const int S = 64;
     static unsigned char px[S * S * 4];
@@ -92,20 +92,30 @@ inline GLuint makeGroundTexture(int kind) {
                 float v = 122 + frand() * 14;
                 if (x % 16 == 0 || y % 16 == 0) v -= 30;
                 r = v; g = v; b = v - 4;
-            } else {
+            } else if (kind == 2) {
                 float v = frand();
                 r = 52 + v * 26; g = 100 + v * 34; b = 40 + v * 16;
+            } else if (kind == 3) {  // sand
+                float v = frand();
+                r = 196 + v * 16; g = 174 + v * 16; b = 128 + v * 14;
+            } else if (kind == 4) {  // industrial concrete with expansion joints
+                float v = 128 + frand() * 12;
+                if (x % 32 == 0 || y % 32 == 0) v -= 26;
+                r = v; g = v; b = v - 2;
+            } else {                 // tarmac
+                float v = 52 + frand() * 8 + (frand() < 0.01f ? 20 : 0);
+                r = v; g = v; b = v + 3;
             }
             o[0] = clampb(r); o[1] = clampb(g); o[2] = clampb(b); o[3] = 0;
         }
     return uploadTex(S, S, px);
 }
 
-// style: 0 glass office, 1 apartment (brick), 2 modern bands.  256x256, alpha = emissive mask (lit windows)
+// style: 0 glass office, 1 apartment (brick), 2 modern bands, 3 house.  256x256, alpha = emissive mask (lit windows)
 inline GLuint makeBuildingTexture(int style) {
     const int S = 256;
     static unsigned char px[S * S * 4];
-    auto hash = [](int a, int b) { unsigned h = (unsigned)(a * 73856093) ^ (unsigned)(b * 19349663); h ^= h >> 13; h *= 1274126177u; return (h ^ (h >> 16)) & 0xFFFF; };
+    auto hash = [](int a, int b) { unsigned h = ((unsigned)a * 73856093u) ^ ((unsigned)b * 19349663u); h ^= h >> 13; h *= 1274126177u; return (h ^ (h >> 16)) & 0xFFFF; };
     for (int y = 0; y < S; y++)
         for (int x = 0; x < S; x++) {
             unsigned char* o = &px[(y * S + x) * 4];
@@ -140,6 +150,20 @@ inline GLuint makeBuildingTexture(int style) {
                     if (lit) { r = 255; g = 196 + 30 * grad; b = 110 + 26 * grad; em = 255; } else { r = 34 + 14 * grad; g = 44 + 16 * grad; b = 64 + 20 * grad; }
                     if (lx == 31 || lx == 32 || ly == 31 || ly == 32) { r = 215; g = 215; b = 210; em = 0; }  // window cross
                 } else if (frame) { r = 222; g = 220; b = 214; }
+            } else if (style == 3) {  // house: plaster wall, 4x2 windows with frames, lit at night
+                int cx = x / 64, cy = y / 128, lx = x % 64, ly = y % 128;
+                r = 236 + 10 * n; g = 229 + 10 * n; b = 212 + 8 * n;
+                bool frame = lx >= 12 && lx < 52 && ly >= 30 && ly < 96;
+                bool win = lx >= 16 && lx < 48 && ly >= 34 && ly < 92;
+                if (frame) { r = 250; g = 250; b = 246; }
+                if (win) {
+                    unsigned h = hash(cx + 3, cy + 9);
+                    bool lit = (h % 100) < 30;
+                    float grad = 1.f - (ly - 34) / 70.f;
+                    if (lit) { r = 255; g = 205 + 30 * grad; b = 120 + 30 * grad; em = 255; } else { r = 52 + 30 * grad; g = 70 + 36 * grad; b = 100 + 44 * grad; }
+                    if (lx == 31 || lx == 32 || ly == 62 || ly == 63) { r = 245; g = 245; b = 240; em = 0; }
+                }
+                if (ly >= 96 && ly < 102 && lx >= 8 && lx < 56) { r = 120; g = 150; b = 90; }  // flower box
             } else {  // modern: concrete bands and wide glass bands
                 int cy = y / 64, ly = y % 64, cx = x / 64, lx = x % 64;
                 if (ly < 14) { r = 200 + 10 * n; g = 200 + 10 * n; b = 196 + 10 * n; if (ly < 2) { r = 150; g = 150; b = 150; } }
@@ -337,9 +361,28 @@ inline void drawTree(float x, float z, float s, float tone) {
     glColor3f(0.36f, 0.24f, 0.14f);
     cylY(0.2f, 2.3f, 6);
     glColor3f(0.12f * tone, 0.42f * tone, 0.14f * tone);
-    glPushMatrix(); glTranslatef(0, 3.4f, 0); sphere(1.7f, 7, 5); glPopMatrix();
+    glPushMatrix(); glTranslatef(0, 3.4f, 0); sphere(1.7f, 6, 4); glPopMatrix();
     glColor3f(0.16f * tone, 0.5f * tone, 0.16f * tone);
-    glPushMatrix(); glTranslatef(0.2f, 4.6f, 0.1f); sphere(1.2f, 7, 4); glPopMatrix();
+    glPushMatrix(); glTranslatef(0.2f, 4.6f, 0.1f); sphere(1.2f, 6, 4); glPopMatrix();
+    glPopMatrix();
+}
+inline void drawPalm(float x, float z, float s) {
+    glPushMatrix();
+    glTranslatef(x, 0.15f, z);
+    glScalef(s, s, s);
+    glColor3f(0.55f, 0.42f, 0.28f);
+    cylY(0.17f, 5.6f, 6);
+    glColor3f(0.12f, 0.45f, 0.14f);
+    for (int k = 0; k < 7; k++) {  // fronds
+        glPushMatrix();
+        glTranslatef(0, 5.6f, 0);
+        glRotatef(k * 360.f / 7.f, 0, 1, 0);
+        glRotatef(24.f, 0, 0, 1);
+        glScalef(2.4f, 0.12f, 0.55f);
+        glTranslatef(0.5f, 0, 0);
+        cube();
+        glPopMatrix();
+    }
     glPopMatrix();
 }
 inline void drawLamp(float x, float z, float faceX, float faceZ) {  // arm points toward (faceX,faceZ)
